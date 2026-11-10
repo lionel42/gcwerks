@@ -74,3 +74,11 @@ class GCWerksPaths:
     @property
     def standards_drift(self) -> Path:
         return self.config_dir / "standards.drift"
+
+    @property
+    def integrator_dir(self) -> Path:
+        return self.root / "integrator"
+
+    def peakid_dir(self, channel: str = "channel0") -> Path:
+        """The peak identification files of a channel (see :mod:`gcwerks.io.peakid`)."""
+        return self.integrator_dir / channel / "peakid"

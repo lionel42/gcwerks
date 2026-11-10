@@ -41,6 +41,7 @@ src/gcwerks/
 ├── io/
 │   ├── text.py     whitespace-table reader, yymmdd dates, pad()
 │   ├── peaks.py    peak.list
+│   ├── peakid.py   integrator/<channel>/peakid: rt, window and ions of each compound, by version
 │   ├── conf.py     gcwerks.conf, site.codes, instrument → site code
 │   ├── standards.py standards, standards.factors and *.drift files
 │   ├── compress.py chromatogram_uncompress (port of chromatogram_compress.c)
@@ -81,6 +82,17 @@ gcwerks-read FILE.cm -f tic -f 43  # TIC and an ion; -f all for every field
 
 The format is detected from the content of the file, not its name
 (`--format stripchart|chromatogram` to force it).
+
+## Peak identification
+
+```python
+from gcwerks.io.peakid import peakid_versions, read_peakid, read_peakid_versions
+from gcwerks.paths import GCWerksPaths
+
+paths = GCWerksPaths("/agage/jungfraujoch-medusa")
+peakid_versions(paths.peakid_dir())           # files indexed by the time they apply from
+read_peakid_versions(paths.peakid_dir())      # all versions: valid_from, file, name, rt, window, ions
+```
 
 ## Configuration
 
@@ -158,7 +170,8 @@ inferred from how the R1 programs use them. Check them against real files.
 
 | File | Format assumed |
 |---|---|
-| `config/peak.list` | `name scale ...`: the 2nd column is the reference tank |
+| `config/peak.list` | `name [scale ...]`: the 2nd column, if any, is the reference tank; `#` comments out a gas |
+| `integrator/<channel>/peakid/<yymmdd[.hhmm]>` | applies from the date of its name (`yymm`: the 1st); `name rt window target_ion qualifier_ion_1 qualifier_ion_2` (s, full window width, ion 0 = none), then 6 undocumented numbers in the newer files |
 | `config/gcwerks.conf` | `key value` |
 | `config/site.codes` | `site code`: `site` is an instrument-name prefix |
 | `config/standards` | header `tank gas1 gas2 ...`, 0 = no value |

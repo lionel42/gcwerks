@@ -1,5 +1,6 @@
-"""Reader of the GCwerks ``peak.list``: one gas per line, ``name scale ...``
-where ``scale`` is the reference tank of the gas. Further columns are ignored.
+"""Reader of the GCwerks ``peak.list``: one gas per line, ``name [scale ...]``
+where ``scale`` is the reference tank of the gas. Further columns are ignored,
+``#`` comments out a gas.
 """
 
 from pathlib import Path
@@ -13,6 +14,7 @@ def read_peak_list(path: Path) -> pd.DataFrame:
     """Read ``peak.list``.
 
     :param path: The peak list file.
-    :return: Columns ``name`` and ``scale`` (the reference tank), in file order.
+    :return: Columns ``name`` and ``scale`` (the reference tank, NaN if the
+        line has none), in file order.
     """
-    return read_table(path, ["name", "scale"])
+    return read_table(path, ["name", "scale"], required=1)

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 
@@ -12,8 +13,9 @@ def read_table(
 ) -> pd.DataFrame:
     """Read a whitespace-separated file without header into string columns.
 
-    Lines starting with ``#`` are ignored, extra tokens on a line are dropped
-    and missing trailing tokens become NaN.
+    ``#`` starts a comment (whole line or end of line), extra tokens on a line
+    are dropped and missing trailing tokens become NaN, also when no line of
+    the file has all the columns (e.g. a ``peak.list`` with names only).
 
     :param path: File to read.
     :param names: Names of the leading columns to keep.
@@ -22,17 +24,14 @@ def read_table(
     :return: The table, all columns as strings.
     :raises FileNotFoundError: If the file does not exist.
     """
-    table = pd.read_csv(
-        path,
-        sep=r"\s+",
-        header=None,
-        comment="#",
-        names=names,
-        usecols=range(len(names)),
-        dtype=str,
-    )
     required = len(names) if required is None else required
-    return table.dropna(subset=names[:required]).reset_index(drop=True)
+    rows = []
+    for line in Path(path).read_text(errors="replace").splitlines():
+        tokens = line.split("#", 1)[0].split()[: len(names)]
+        if len(tokens) >= max(required, 1):
+            rows.append(tokens + [None] * (len(names) - len(tokens)))
+    table = pd.DataFrame(rows, columns=names, dtype=object)
+    return table.fillna(np.nan)
 
 
 def is_number(value: object) -> bool:
