@@ -28,7 +28,7 @@ def compress(levels: list[int]) -> bytes:
             out += struct.pack(FORMAT[mode], SWITCH[mode]["repeat"]) + struct.pack("<b", run)
             i += run
             continue
-        diff = levels[i] - levels[i - 1]
+        diff = _wrap(levels[i] - levels[i - 1])  # int32 differences, wrapped
         width = "byte" if abs(diff) <= 125 else "short" if abs(diff) <= 32000 else "int"
         if width != mode:
             out += struct.pack(FORMAT[mode], SWITCH[mode][width])
@@ -74,4 +74,49 @@ def chromatogram_bytes(times_ms, tic, ions) -> bytes:
         bits = struct.unpack("<i", struct.pack("<f", mass))[0]
         out += compress([bits, bits + len(scans)] + [bits + len(scans) + s for s in scans])
         out += compress(values)
+    return out
+
+
+def _bits(value: float) -> int:
+    return struct.unpack("<i", struct.pack("<f", value))[0]
+
+
+def _wrap(level: int) -> int:
+    return (level + 2**31) % 2**32 - 2**31
+
+
+def windowed_chromatogram_bytes(windows) -> bytes:
+    """A chromatogram file of layout B (SIM runs before 2012-04): ``windows`` are
+    ``(start, dt, tic, ions)``, the first one starting at 0, ``ions`` ``(mass, values)``."""
+    (_, dt0, tic0, ions0), *others = windows
+    header = struct.pack(
+        "<5if3if3i",
+        1,
+        1332970105,
+        0,
+        len(windows),
+        0,
+        0.0,
+        0,
+        0,
+        0,
+        dt0,
+        len(ions0) + 1,
+        len(tic0),
+        0,
+    )
+    out = header + compress(tic0)
+
+    def ions_bytes(ions):
+        return b"".join(
+            compress([_bits(m)] + [_wrap(_bits(m) + v) for v in values]) for m, values in ions
+        )
+
+    out += ions_bytes(ions0)
+    for start, dt, tic, ions in others:
+        levels = [_bits(start)]
+        for step in (_bits(dt), len(ions) + 1, len(tic), 0):
+            levels.append(_wrap(levels[-1] + step))
+        levels += [_wrap(levels[-1] + v) for v in tic]
+        out += compress(levels) + ions_bytes(ions)
     return out

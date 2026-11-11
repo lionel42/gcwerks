@@ -71,8 +71,9 @@ chromatogram.start, chromatogram.times, chromatogram.tic
 chromatogram.channels()["43"]                           # an ion, indexed by time (s)
 ```
 
-The layout of the `*.cm` files was worked out from the example files; see
-the docstring of `io/chromatogram.py`.
+The layouts of the `*.cm` files were worked out from the files; see the docstring
+of `io/chromatogram.py`. The SIM runs before 2012-04 are stored by time windows
+(`chromatogram.windows`), a mass measured in several windows being one ion per window.
 
 ```
 gcwerks-read FILE                  # list the fields (or ions) of the file
@@ -177,6 +178,7 @@ inferred from how the R1 programs use them. Check them against real files.
 | `config/standards` | header `tank gas1 gas2 ...`, 0 = no value |
 | `config/standards.factors` | `gas factor` |
 | `*.drift` | `tank gas fit date0 r0 p0 date1 r1 p1`. `fit` 1 is linear. `fit` 0 is logarithmic in the pressure, as in the header of the drift files: `r0 + (r1 - r0) * ln(p / p0) / ln(p1 / p0)`, with `p` falling linearly from `p0` to `p1` (linear if the pressures are missing or equal). Values are held constant outside `[date0, date1]`. Several segments of one tank are joined linearly. `R0` is the base value: the meaning of `use_drift_r0` (set to 0 in `R1calc2`) is unknown |
+| `chromatograms/<channel>/*` (`*.cm`) | two layouts, see `io/chromatogram.py`. Layout A (from 2012-04, and the scans before): times in ms, or scan indices times the time between scans (offset 36) when the time scale (offset 20) is 0. Layout B (SIM runs before 2012-04: time scale 0, kind 0 at offset 16): one time window after the other, each with its start, time between scans, TIC and masses (`Chromatogram.windows`: first scan of each); checked on the Medusa files, the TIC being the sum of the masses |
 | dates | `yymmdd`: years starting with 9 are in the 1900s |
 | `StdevFilter` | mean ± 2 sample σ of all values, one rejection pass, only with ≥ 3 values |
 

@@ -1,28 +1,34 @@
 """Reader of GCwerks mass-spectrometer chromatogram files (``*.cm``).
 
 No GCwerks source reads these files here, so the layout was worked out from
-two files: a Medusa GC-MS (quadrupole, unit masses) and a TOF (exact
-masses). It starts with a 56-byte header of little-endian
-int32 (float32 at offset 20):
+the files: a Medusa GC-MS (quadrupole, unit masses; scans and SIM runs) and a TOF
+(exact masses). There are two layouts, told apart by the header (little-endian
+int32, float32 at offsets 20 and 36):
 
 ====== ==============================================================
 offset content
 ====== ==============================================================
 0      1 (format version?)
 4      start of the run, unix seconds
-8-19   unknown (0, 1, 4 for the quadrupole, 0, 1, 3 for the TOF)
-20     time scale (float32, 1000: scan times are in ms)
-24-39  reserved (0)
-40     number of channels: the total ion chromatogram plus each ion
-44     number of scans for the quadrupole, 0 for the TOF
+8      unknown (0)
+12     number of time windows (layout B); 1 (layout A)
+16     kind of run: 0 SIM (layout B), 1 scan, 2 tune, 3 TOF, 4 SIM, 5 scan
+20     time scale (float32, 1000: scan times are in ms); 0 before 2012-04
+24-35  reserved (0)
+36     time between scans, s (float32; layout B: of the first window); 0 for the
+       newer files
+40     number of channels: the total ion chromatogram plus each ion (layout B:
+       of the first window)
+44     number of scans (layout B: of the first window); 0 for the TOF
 48     unknown (0)
-52     number of scans
+52     number of scans (layout A only: the streams of layout B start here)
 ====== ==============================================================
 
-It is followed by compressed streams (see
-:mod:`gcwerks.io.compress`):
+Layout A (time scale 1000, or a scan run): the header is followed by compressed
+streams (see :mod:`gcwerks.io.compress`):
 
-1. the time of each scan, times the time scale;
+1. the time of each scan, times the time scale (or the index of the scan, without
+   a time scale: the time is then the index times the time between scans);
 2. the total ion chromatogram (TIC), one value per scan;
 3. for each ion, two streams:
 
@@ -32,6 +38,15 @@ It is followed by compressed streams (see
      the scan for the quadrupole, but the scan time (as in stream 1) for
      the TOF; a file whose ion scans are all scan times is read as such;
    - the ``n`` values of the ion.
+
+Layout B (SIM runs before 2012-04: no time scale, kind 0): one time window after
+the other, each with its own masses and time between scans. The first window starts
+at 0 s and is described by the header; each next one by a stream whose levels are
+``t``, ``t + dt``, ``+ channels``, ``+ scans``, ``+ 0`` and then that plus its TIC,
+one value per scan (``t``, ``dt``: the bits of its start and of its time between
+scans, s, as float32). The TIC of the first window is a stream of its own. Then the
+ions of the window, one stream each: ``m`` and then ``m`` plus each value (``m``:
+the bits of the mass). The values are differences wrapped around as int32.
 """
 
 from dataclasses import dataclass, field
@@ -46,14 +61,22 @@ _HEADER = np.dtype(
     [
         ("version", "<i4"),
         ("start", "<i4"),
-        ("unknown", "<i4", 3),
+        ("unknown", "<i4"),
+        ("nwindows", "<i4"),
+        ("kind", "<i4"),
         ("time_scale", "<f4"),
-        ("reserved", "<i4", 4),
+        ("reserved", "<i4", 3),
+        ("scan_interval", "<f4"),
         ("nchannels", "<i4"),
-        ("unknown2", "<i4", 2),
+        ("window_nscans", "<i4"),
+        ("unknown2", "<i4"),
         ("nscans", "<i4"),
     ]
 )
+# Size of the header of layout B (no nscans at offset 52)
+_HEADER_B_SIZE = 52
+# Kind of the SIM runs of layout B (offset 16)
+_KIND_WINDOWED = 0
 
 
 @dataclass
@@ -76,6 +99,9 @@ class Chromatogram:
     tic: np.ndarray
     """Total ion chromatogram, one value per scan."""
     ions: list[IonChromatogram] = field(default_factory=list)
+    windows: list[int] = field(default_factory=lambda: [0])
+    """First scan of each time window (layout B: a mass measured in several windows
+    has one ion per window); ``[0]``: one window (layout A)."""
 
     def channels(self) -> dict[str, pd.Series]:
         """The TIC (``"tic"``) and each ion (named after its mass), indexed by time.
@@ -107,6 +133,8 @@ def read_chromatogram(path: Path) -> Chromatogram:
     if len(data) < _HEADER.itemsize:
         raise ValueError(f"{path}: too short for a chromatogram header")
     header = np.frombuffer(data, _HEADER, 1)[0]
+    if header["time_scale"] == 0 and header["kind"] == _KIND_WINDOWED:
+        return _read_windowed(path, data, header)
     pos = _HEADER.itemsize
 
     def next_stream() -> np.ndarray:
@@ -148,11 +176,86 @@ def read_chromatogram(path: Path) -> Chromatogram:
     for ion in ions:
         if ion.scans.size and (ion.scans.min() < 0 or ion.scans.max() >= stored_times.size):
             raise ValueError(f"{path}: scans of mass {ion.mass:g} out of range")
-    times = stored_times / np.float64(header["time_scale"])
+    if header["time_scale"]:
+        times = stored_times / np.float64(header["time_scale"])
+    elif header["scan_interval"] > 0:  # the scan indices
+        times = stored_times * np.float64(header["scan_interval"])
+    else:
+        raise ValueError(f"{path}: neither a time scale nor a time between scans")
 
     return Chromatogram(
         start=pd.Timestamp(int(header["start"]), unit="s"),
         times=times,
         tic=tic,
         ions=ions,
+    )
+
+
+def _float(bits: int) -> float:
+    return float(np.int32(bits).view(np.float32))
+
+
+def _relative(levels: np.ndarray, base: int) -> np.ndarray:
+    """``levels - base``, wrapped around as int32."""
+    return ((levels.astype(np.int64) - base + 2**31) % 2**32 - 2**31).astype(np.int64)
+
+
+def _read_windowed(path: Path, data: bytes, header) -> Chromatogram:
+    """A file of layout B (see the module): the windows one after the other."""
+    pos = _HEADER_B_SIZE
+
+    def next_stream() -> np.ndarray:
+        nonlocal pos
+        if pos >= len(data):
+            raise ValueError(f"{path}: unexpected end of file")
+        levels, pos = chromatogram_uncompress(data, pos, maxpoints=2**31 - 1, clip=False)
+        return levels
+
+    times, tic, ions, windows = [], [], [], []
+    nscans_total = 0
+    for window in range(int(header["nwindows"])):
+        if window == 0:
+            start, dt = 0.0, float(header["scan_interval"])
+            nchannels, nscans = int(header["nchannels"]), int(header["window_nscans"])
+            window_tic = next_stream()
+        else:
+            levels = next_stream()
+            if levels.size < 5:
+                raise ValueError(f"{path}: window {window} has no header")
+            # dt, channels, scans, 0: the steps between the first levels
+            steps = (np.diff(levels[:5].astype(np.int64)) + 2**31) % 2**32 - 2**31
+            start, dt = _float(int(levels[0])), _float(int(steps[0]))
+            nchannels, nscans = int(steps[1]), int(steps[2])
+            window_tic = _relative(levels[5:], int(levels[4]))
+        if window_tic.size != nscans or not dt > 0:
+            raise ValueError(
+                f"{path}: window {window}: {window_tic.size} TIC values for {nscans} scans,"
+                f" {dt:g} s between scans"
+            )
+        windows.append(nscans_total)
+        times.append(start + dt * np.arange(nscans))
+        tic.append(window_tic)
+        scans = nscans_total + np.arange(nscans)
+        for _ in range(nchannels - 1):
+            levels = next_stream()
+            mass = _float(int(levels[0]))
+            values = _relative(levels[1:], int(levels[0]))
+            if values.size != nscans:
+                raise ValueError(
+                    f"{path}: window {window}: {values.size} values of mass {mass:g}"
+                    f" for {nscans} scans"
+                )
+            ions.append(IonChromatogram(mass, scans, values))
+        nscans_total += nscans
+    if pos != len(data):
+        raise ValueError(f"{path}: {len(data) - pos} unread bytes after the last window")
+    times = np.concatenate(times) if times else np.zeros(0)
+    if np.any(np.diff(times) <= 0):
+        raise ValueError(f"{path}: the windows overlap in time")
+    return Chromatogram(
+        start=pd.Timestamp(int(header["start"]), unit="s"),
+        times=times,
+        tic=np.concatenate(tic) if tic else np.zeros(0, dtype=np.int64),
+        ions=ions,
+        windows=windows,
     )

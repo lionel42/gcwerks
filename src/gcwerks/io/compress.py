@@ -81,7 +81,7 @@ def _wrap_int32(values: np.ndarray) -> np.ndarray:
 
 
 def chromatogram_uncompress(
-    data: bytes, pos: int = 0, maxpoints: int = MAXPOINTS
+    data: bytes, pos: int = 0, maxpoints: int = MAXPOINTS, clip: bool = True
 ) -> tuple[np.ndarray, int]:
     """Uncompress the chromatogram starting at ``pos`` in ``data``.
 
@@ -93,6 +93,9 @@ def chromatogram_uncompress(
     :param data: Bytes holding the compressed chromatogram.
     :param pos: Offset of the chromatogram in ``data``.
     :param maxpoints: Maximum number of levels.
+    :param clip: Store the levels beyond ``±MAXLONG`` as ``MAXLONG``, as the C code.
+        False: the levels as int32, wrapped around (e.g. levels that are float bits
+        plus a value).
     :return: The levels (int32) and the position after the chromatogram.
     :raises ValueError: If ``data`` has no first level at ``pos``.
     """
@@ -117,7 +120,8 @@ def chromatogram_uncompress(
             levels = _wrap_int32(last_level + np.cumsum(diffs, dtype=np.int64))
             if levels.size:
                 last_level = int(levels[-1])
-                levels = np.where(np.abs(levels) > MAXLONG, MAXLONG, levels)
+                if clip:
+                    levels = np.where(np.abs(levels) > MAXLONG, MAXLONG, levels)
                 pieces.append(levels.astype(np.int32))
                 npoints += levels.size
 
