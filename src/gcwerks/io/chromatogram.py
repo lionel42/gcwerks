@@ -77,6 +77,9 @@ _HEADER = np.dtype(
 _HEADER_B_SIZE = 52
 # Kind of the SIM runs of layout B (offset 16)
 _KIND_WINDOWED = 0
+SCAN_KINDS = frozenset({1, 5})
+"""Kinds of run (header offset 16) of the scans: the whole mass range is swept at each
+scan (1: before 2012-04, 5: after)."""
 
 
 @dataclass
@@ -102,6 +105,17 @@ class Chromatogram:
     windows: list[int] = field(default_factory=lambda: [0])
     """First scan of each time window (layout B: a mass measured in several windows
     has one ion per window); ``[0]``: one window (layout A)."""
+    kind: int | None = None
+    """Kind of run (header offset 16): 0 SIM (layout B), 1 scan, 2 tune, 3 TOF, 4 SIM,
+    5 scan; None: unknown."""
+
+    @property
+    def is_scan(self) -> bool:
+        """A scan run: the whole mass range swept at each scan (:data:`SCAN_KINDS`). Each
+        scan keeps, for each unit mass, one centroided peak (at its measured mass, e.g.
+        69.4 or 69.5) above a threshold: a mass without a value in a scan was swept but
+        not found there (no time windows as in SIM)."""
+        return self.kind in SCAN_KINDS
 
     def channels(self) -> dict[str, pd.Series]:
         """The TIC (``"tic"``) and each ion (named after its mass), indexed by time.
@@ -188,6 +202,7 @@ def read_chromatogram(path: Path) -> Chromatogram:
         times=times,
         tic=tic,
         ions=ions,
+        kind=int(header["kind"]),
     )
 
 
@@ -258,4 +273,5 @@ def _read_windowed(path: Path, data: bytes, header) -> Chromatogram:
         tic=np.concatenate(tic) if tic else np.zeros(0, dtype=np.int64),
         ions=ions,
         windows=windows,
+        kind=int(header["kind"]),
     )

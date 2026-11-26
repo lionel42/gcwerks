@@ -93,6 +93,7 @@ def test_read_windowed_chromatogram(tmp_path):
     np.testing.assert_allclose(chromatogram.times, [0, 0.5, 1.0, 1.6, 1.85])
     np.testing.assert_array_equal(chromatogram.tic, [97, 99, 98, 10, 10**9])
     assert chromatogram.windows == [0, 3]
+    assert chromatogram.kind == 0 and not chromatogram.is_scan
     assert [ion.mass for ion in chromatogram.ions] == [69.0, 50.0, 69.0, 127.0]
     np.testing.assert_array_equal(chromatogram.ions[2].scans, [3, 4])
     np.testing.assert_array_equal(chromatogram.ions[2].values, [5, 10**9 - 5])
@@ -106,4 +107,6 @@ def test_read_scans_without_time_scale(tmp_path):
     data[36:40] = np.array([0.25], "<f4").tobytes()
     path = tmp_path / "run.scan"
     path.write_bytes(bytes(data))
-    np.testing.assert_allclose(read_chromatogram(path).times, [0, 0.25, 0.5])
+    chromatogram = read_chromatogram(path)
+    np.testing.assert_allclose(chromatogram.times, [0, 0.25, 0.5])
+    assert chromatogram.kind == 1 and chromatogram.is_scan
