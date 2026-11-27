@@ -76,6 +76,38 @@ class GCWerksPaths:
         return self.config_dir / "standards.drift"
 
     @property
+    def ports_log(self) -> Path:
+        """Folder of the ports log files (see :mod:`gcwerks.io.ports`)."""
+        return self.root / "logs" / "ports.log"
+
+    @property
+    def calc_dir(self) -> Path:
+        """Folder of the results files ``calc.<yyyy>`` (see :mod:`gcwerks.io.calc`)."""
+        return self.root / "results" / "calc"
+
+    def calc(self, year: int) -> Path:
+        """The results file of a year."""
+        return self.calc_dir / f"calc.{year}"
+
+    @property
+    def flags(self) -> Path:
+        """Folder of the flags of single runs (see :mod:`gcwerks.io.flags`)."""
+        return self.root / "data" / "flags"
+
+    @property
+    def range_flags(self) -> Path:
+        """Folder of the flags of periods (see :mod:`gcwerks.io.flags`)."""
+        return self.root / "data" / "flags-range"
+
+    def year_dir(self, year: int) -> Path:
+        """The folder of a year (``<yy>``) with its runs."""
+        return self.root / f"{year % 100:02d}"
+
+    def run_log_dir(self, year: int) -> Path:
+        """The folder listing the runs of a year (see :mod:`gcwerks.io.runs`)."""
+        return self.year_dir(year) / "run.log"
+
+    @property
     def integrator_dir(self) -> Path:
         return self.root / "integrator"
 

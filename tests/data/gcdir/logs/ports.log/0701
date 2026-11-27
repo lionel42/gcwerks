@@ -1,0 +1,14 @@
+#
+# Medusa port configuration file
+#GMT	GMT
+#Date	Time	Port	Tank			Regulator	Type	Site	Fill_date	Comment
+#------------------------------------------------------------------------------
+071101	0000	5	14m_air			ASM		air	-	-		# through air sampling module
+241122	1355	5	E-223			V-102544	std	-	-		# quat ESX-3414 (E-223A)
+250120	1052	1	E-223-D2		noreg		tank	-	250115.1200	# filled to 3 bar
+250129	1143	9	E-200			V-7281809	std	-	-		# secondary std.
+250124	1535	3	E-223-tank		V-102544	tank	-	-		# lines need not be sorted
+250130	0233	5	E-223			V-102544	tank	-	250101		# quat as tank
+250201	0000	3
+2502xx	0000	3	broken			-		tank	-	-		# invalid date
+260515	1200	11	J-290			V-134112	tert	JFJ	bad		# invalid fill date

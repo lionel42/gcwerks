@@ -1,5 +1,6 @@
 """Helpers shared by the readers of GCwerks whitespace-separated text files."""
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -46,10 +47,35 @@ def is_number(value: object) -> bool:
     return True
 
 
+def gcwerks_year(yy: str) -> str:
+    """The 4-digit year of a 2-digit GCwerks year (``9x``: 1990s, else 2000s)."""
+    return ("19" if yy.startswith("9") else "20") + yy
+
+
+def yymmdd_hhmm_to_timestamp(date: str, time: str = "0000") -> pd.Timestamp | None:
+    """One GCwerks ``yymmdd`` date and ``hhmm`` time as a timestamp, None if invalid."""
+    if not (re.fullmatch(r"\d{6}", date) and re.fullmatch(r"\d{4}", time)):
+        return None
+    try:
+        return pd.Timestamp(
+            pd.to_datetime(gcwerks_year(date[:2]) + date[2:] + time, format="%Y%m%d%H%M")
+        )
+    except ValueError:
+        return None
+
+
+def join_comment(tokens: list[str], comment: str) -> str | None:
+    """The comment of a line: its extra ``tokens`` (a comment written without
+    ``#``) then the text after ``#``; None if empty. A leading ``#`` is dropped."""
+    text = " ".join([*tokens, comment.strip()]).strip().lstrip("#").strip()
+    return text or None
+
+
 def yymmdd_to_datetime(dates: pd.Series | str) -> pd.Series | pd.Timestamp:
     """Convert GCwerks ``yymmdd`` dates to timestamps.
 
-    Years starting with ``9`` are in the 1900s, all others in the 2000s.
+    Years starting with ``9`` are in the 1900s, all others in the 2000s
+    (:func:`gcwerks_year`).
 
     :param dates: One date or a series of dates.
     :return: Timestamps at 00:00.
@@ -57,8 +83,7 @@ def yymmdd_to_datetime(dates: pd.Series | str) -> pd.Series | pd.Timestamp:
     if isinstance(dates, str):
         return yymmdd_to_datetime(pd.Series([dates])).iloc[0]
     dates = dates.astype(str)
-    century = dates.str[0].eq("9").map({True: "19", False: "20"})
-    return pd.to_datetime(century + dates, format="%Y%m%d")
+    return pd.to_datetime(dates.str[:2].map(gcwerks_year) + dates.str[2:], format="%Y%m%d")
 
 
 def pad(text: str, width: int) -> str:
